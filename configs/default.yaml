@@ -1,0 +1,49 @@
+vision:
+  active_pipeline: detect          # detect | pose_mlp
+  active_detector_id: yolo11_gesture_34
+  active_pose_id: yolo11_hand_pose
+  active_mlp_id: hagrid_gesture_mlp
+  device: auto                     # auto | cpu | 0
+  use_half: true
+  conf: 0.50
+  pose_det_conf: 0.25
+  mlp_conf: 0.55
+  max_det: 2
+  draw_overlay: true
+  mirror: true
+
+control:
+  vote_window: 5
+  hold_duration: 0.80
+  release_duration: 0.35
+  call_end_reset_sec: 3.0
+  strict_call_context: true
+  slot_timeout_sec: 10.0
+  confirm_timeout_sec: 6.0
+
+web:
+  host: 127.0.0.1
+  port: 8000
+  jpeg_quality: 80
+  ws_hz: 15
+
+adapters:
+  simulated:
+    enabled: true
+  homeassistant:
+    enabled: false
+    url: "${HA_URL}"
+    token: "${HA_TOKEN}"
+    timeout_sec: 2.5
+    service_map: {}
+  mqtt:
+    enabled: false
+    broker: "${MQTT_BROKER}"
+    port: 1883
+    base_topic: hand_smart
+    username: "${MQTT_USER}"
+    password: "${MQTT_PASSWORD}"
+  http_webhook:
+    enabled: false
+    timeout_sec: 2.0
+    endpoints: {}

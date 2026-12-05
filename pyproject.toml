@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hand-smart"
+version = "0.2.0"
+description = "In-cabin & Smart Home Hand Gesture Recognition System (Colab Model Hub + Web Dashboard + IoT Adapters)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "ultralytics>=8.4.0",
+    "torch>=2.4.0",
+    "opencv-python>=4.10.0",
+    "pillow>=10.0.0",
+    "pyyaml>=6.0",
+    "pydantic>=2.7.0",
+    "requests>=2.31.0",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+mqtt = ["paho-mqtt>=2.1.0"]
+dev = ["pytest>=8.0.0", "httpx>=0.27.0"]
+
+[project.scripts]
+hand-smart = "hand_smart.main:cli"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

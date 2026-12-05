@@ -1,0 +1,20 @@
+active_camera_id: webcam_0
+cameras:
+  - camera_id: webcam_0
+    name: Webcam Máy tính
+    room: living_room
+    source_type: webcam
+    source: "0"
+    width: 640
+    height: 480
+    fps: 30
+    fallback_to_mock: true
+  - camera_id: mock_cam
+    name: Camera Giả lập (Demo)
+    room: living_room
+    source_type: mock
+    source: "mock"
+    width: 640
+    height: 480
+    fps: 30
+    fallback_to_mock: true

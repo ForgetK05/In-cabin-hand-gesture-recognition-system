@@ -1,0 +1,23 @@
+# Core AI & Vision
+ultralytics>=8.4.0
+torch>=2.4.0
+opencv-python>=4.10.0
+pillow>=10.0.0
+numpy>=1.26.0
+
+# Config & HTTP
+pyyaml>=6.0
+pydantic>=2.7.0
+requests>=2.31.0
+
+# Web Dashboard
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+python-multipart>=0.0.9
+
+# Testing
+pytest>=8.0.0
+httpx>=0.27.0
+
+# Optional IoT (uncomment when connecting to an MQTT broker)
+# paho-mqtt>=2.1.0
