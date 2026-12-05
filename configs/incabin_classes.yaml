@@ -1,0 +1,80 @@
+# Bộ 13 lớp chuẩn cho khoang ô tô (In-Cabin): 12 cử chỉ 1 tay + no_gesture
+# Loại bỏ hoàn toàn cử chỉ 2 tay (nguy hiểm khi lái xe) và các lớp dễ trùng lặp.
+
+name: incabin_13
+description: Bộ 12 cử chỉ 1 tay an toàn cho người lái + no_gesture (vô-lăng, cần số, nghỉ)
+
+classes:
+  0: call
+  1: dislike
+  2: fist
+  3: like
+  4: little_finger
+  5: mute
+  6: ok
+  7: palm
+  8: point
+  9: rock
+  10: two_up
+  11: two_up_inverted
+  12: no_gesture
+
+mappings:
+  call: CALL_ACCEPT             # Nghe cuộc gọi rảnh tay
+  dislike: AC_OFF               # Tắt điều hòa cabin
+  fist: LIGHT_OFF               # Tắt đèn trần cabin
+  like: AC_ON                   # Bật điều hòa cabin
+  little_finger: LIGHT_BRIGHTNESS_DOWN  # Giảm độ sáng đèn (-15%)
+  mute: CALL_REJECT             # Từ chối / Kết thúc cuộc gọi
+  ok: SYSTEM_TOGGLE_LOCK        # Khóa / Mở khóa nhận lệnh 1 tay
+  palm: LIGHT_ON                # Bật đèn trần cabin
+  point: LIGHT_BRIGHTNESS_UP    # Tăng độ sáng đèn (+15%)
+  rock: MEDIA_TOGGLE            # Phát / Tạm dừng nhạc Infotainment
+  two_up: AC_TEMP_UP            # Tăng nhiệt độ điều hòa (+1°C)
+  two_up_inverted: AC_TEMP_DOWN # Giảm nhiệt độ điều hòa (-1°C)
+
+excluded_classes:
+  two_hand_unsafe:
+    - hand_heart
+    - hand_heart2
+    - holy
+    - timeout
+    - xsign
+    - take_picture
+  ambiguous_or_unused:
+    - peace
+    - peace_inverted
+    - stop
+    - stop_inverted
+    - one
+    - three
+    - three2
+    - three3
+    - three_gun
+    - four
+    - grabbing
+    - grip
+    - thumb_index
+    - thumb_index2
+    - middle_finger
+
+colab_training_profiles:
+  free:
+    base_model: yolo11n.pt
+    max_per_class: 2500
+    epochs: 35
+    batch: 32
+    imgsz: 512
+  pro:
+    base_model: yolo11s.pt
+    max_per_class: 4500
+    epochs: 50
+    batch: 64
+    imgsz: 512
+  augmentations:
+    degrees: 25.0
+    perspective: 0.0005
+    hsv_v: 0.60
+    flipud: 0.0
+    fliplr: 0.5
+    night_gray_prob: 0.25

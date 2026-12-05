@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hand_smart — Điều Khiển Cử Chỉ & Colab Model Hub</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <div>
+        <h1>Hand_smart Control Center</h1>
+        <p class="subtitle">Nhận diện cử chỉ tay • Colab Model Hub • Camera &amp; IoT Mở Rộng</p>
+      </div>
+    </div>
+    <div class="status-pills">
+      <span id="pill-ws" class="pill pill-warn">Đang kết nối...</span>
+      <span id="pill-pipeline" class="pill pill-info">Pipeline: --</span>
+      <span id="pill-fps" class="pill pill-neutral">FPS: 0</span>
+      <span id="pill-lock" class="pill pill-neutral hidden">ĐANG KHÓA CỬ CHỈ</span>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="control">Điều khiển &amp; Camera</button>
+    <button class="tab-btn" data-tab="models">Model Hub (Colab)</button>
+    <button class="tab-btn" data-tab="cameras">Camera &amp; IoT</button>
+    <button class="tab-btn" data-tab="rules">Luật &amp; Cử chỉ</button>
+    <button class="tab-btn" data-tab="logs">Nhật ký</button>
+  </nav>
+
+  <main class="container">
+    <!-- TAB 1: CONTROL & CAMERA -->
+    <section id="tab-control" class="tab-panel active">
+      <div class="grid-two">
+        <!-- Left: Video & Gesture HUD -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Luồng Camera Trực Tiếp</h2>
+              <span id="cam-label" class="muted">--</span>
+            </div>
+            <div class="btn-group">
+              <button id="btn-cam-pause" class="btn btn-sm">Tạm dừng</button>
+              <button id="btn-mirror" class="btn btn-sm">Lật gương</button>
+              <button id="btn-overlay" class="btn btn-sm">Khung/Khớp</button>
+              <button id="btn-snapshot" class="btn btn-sm btn-primary">Chụp ảnh</button>
+            </div>
+          </div>
+
+          <div class="video-wrap">
+            <img id="video-feed" src="/api/video/feed" alt="Live Camera Stream" />
+          </div>
+
+          <div class="gesture-hud">
+            <div class="hud-row">
+              <div>
+                <span class="label">Cử chỉ hiện tại:</span>
+                <strong id="hud-gesture" class="highlight">Chưa phát hiện bàn tay</strong>
+                <span id="hud-conf" class="muted"></span>
+              </div>
+              <div>
+                <span class="label">Lệnh ứng viên:</span>
+                <code id="hud-candidate">NO_ACTION</code>
+              </div>
+            </div>
+            <div class="progress-track">
+              <div id="hud-progress-bar" class="progress-fill" style="width: 0%"></div>
+            </div>
+            <div class="hud-row hud-meta">
+              <span id="hud-banner" class="banner-info">Hệ thống sẵn sàng</span>
+              <span id="hud-slot" class="muted"></span>
+            </div>
+            <div id="confirm-banner" class="confirm-banner hidden">
+              <span id="confirm-text">Đang chờ xác nhận...</span>
+              <div class="btn-group">
+                <button class="btn btn-sm btn-success" onclick="sendManualAction('SYSTEM_CONFIRM')">Xác nhận (OK)</button>
+                <button class="btn btn-sm btn-danger" onclick="sendManualAction('SYSTEM_CANCEL')">Hủy</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Smart Devices & Scenes -->
+        <div class="stack">
+          <div class="devices-grid">
+            <!-- AC -->
+            <div class="card device-card" id="card-ac">
+              <div class="device-top">
+                <span class="slot-badge">Slot 1</span>
+                <span id="ac-badge" class="state-badge off">TẮT</span>
+              </div>
+              <h3>Điều hòa</h3>
+              <div class="big-metric"><span id="ac-temp">25</span>°C</div>
+              <div class="btn-group">
+                <button class="btn btn-sm btn-success" onclick="sendManualAction('AC_ON')">Bật</button>
+                <button class="btn btn-sm" onclick="sendManualAction('AC_OFF')">Tắt</button>
+                <button class="btn btn-sm" onclick="sendManualAction('AC_TEMP_DOWN')">-1°C</button>
+                <button class="btn btn-sm" onclick="sendManualAction('AC_TEMP_UP')">+1°C</button>
+              </div>
+            </div>
+
+            <!-- Light -->
+            <div class="card device-card" id="card-light">
+              <div class="device-top">
+                <span class="slot-badge">Slot 2</span>
+                <span id="light-badge" class="state-badge off">TẮT</span>
+              </div>
+              <h3>Đèn phòng</h3>
+              <div class="big-metric"><span id="light-bright">60</span>%</div>
+              <div class="progress-track mini">
+                <div id="light-bar" class="progress-fill amber" style="width: 60%"></div>
+              </div>
+              <div class="btn-group">
+                <button class="btn btn-sm btn-success" onclick="sendManualAction('LIGHT_ON')">Bật</button>
+                <button class="btn btn-sm" onclick="sendManualAction('LIGHT_OFF')">Tắt</button>
+                <button class="btn btn-sm" onclick="sendManualAction('LIGHT_BRIGHTNESS_DOWN')">-15%</button>
+                <button class="btn btn-sm" onclick="sendManualAction('LIGHT_BRIGHTNESS_UP')">+15%</button>
+              </div>
+            </div>
+
+            <!-- Call -->
+            <div class="card device-card" id="card-call">
+              <div class="device-top">
+                <span class="slot-badge">Slot 3</span>
+                <span id="call-badge" class="state-badge off">KHÔNG CÓ</span>
+              </div>
+              <h3>Cuộc gọi</h3>
+              <p id="call-ctx-label" class="muted">Ngữ cảnh gọi: BẬT</p>
+              <div class="btn-group">
+                <button class="btn btn-sm btn-warn" onclick="triggerIncomingCall()">Giả lập gọi đến</button>
+                <button class="btn btn-sm btn-success" onclick="sendManualAction('CALL_ACCEPT')">Nghe</button>
+                <button class="btn btn-sm btn-danger" onclick="sendManualAction('CALL_REJECT')">Từ chối</button>
+                <button class="btn btn-sm" onclick="toggleCallContext()">Đổi ngữ cảnh</button>
+              </div>
+            </div>
+
+            <!-- Media -->
+            <div class="card device-card" id="card-media">
+              <div class="device-top">
+                <span class="slot-badge">Slot 4</span>
+                <span id="media-badge" class="state-badge off">TẠM DỪNG</span>
+              </div>
+              <h3>Nhạc &amp; Media</h3>
+              <div class="big-metric">Vol <span id="media-vol">50</span>%</div>
+              <div class="btn-group">
+                <button class="btn btn-sm btn-primary" onclick="sendManualAction('MEDIA_TOGGLE')">Phát / Dừng</button>
+                <button class="btn btn-sm" onclick="sendManualAction('MEDIA_VOL_DOWN')">Vol -</button>
+                <button class="btn btn-sm" onclick="sendManualAction('MEDIA_VOL_UP')">Vol +</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Kịch bản nhanh &amp; Hệ thống</h3>
+              <button class="btn btn-sm btn-danger" onclick="resetAllDevices()">Reset tất cả</button>
+            </div>
+            <div class="btn-group wrap">
+              <button class="btn" onclick="sendManualAction('SCENE_RELAX')">Thư giãn (hand_heart)</button>
+              <button class="btn" onclick="sendManualAction('SCENE_SLEEP')">Đi ngủ (holy)</button>
+              <button class="btn btn-danger" onclick="sendManualAction('SCENE_ALL_OFF')">Tắt tất cả (xsign)</button>
+              <button class="btn" onclick="sendManualAction('SYSTEM_TOGGLE_LOCK')">Khóa / Mở khóa (timeout)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: MODEL HUB -->
+    <section id="tab-models" class="tab-panel">
+      <div class="grid-two">
+        <div class="card">
+          <h2>Nhập Model từ Google Colab</h2>
+          <p class="muted">Kéo thả hoặc chọn file <code>best.pt</code>, <code>last.pt</code> hoặc file <code>.zip</code> xuất từ Colab. Hệ thống tự kiểm tra lớp, metrics và chạy thử GPU.</p>
+          <div id="drop-zone" class="drop-zone">
+            <input type="file" id="model-file-input" accept=".pt,.zip" hidden />
+            <p><strong>Thả file .pt / .zip vào đây</strong> hoặc <button type="button" class="btn btn-sm btn-primary" onclick="document.getElementById('model-file-input').click()">Chọn file</button></p>
+            <span id="selected-file-name" class="muted">Chưa chọn file</span>
+          </div>
+          <div class="form-row">
+            <input type="text" id="model-custom-name" placeholder="Tên tùy chỉnh (tùy chọn, vd: gesture_v3)" />
+            <label class="checkbox-inline"><input type="checkbox" id="model-activate-after" checked /> Kích hoạt ngay</label>
+            <button id="btn-upload-model" class="btn btn-primary">Nhập Model</button>
+          </div>
+          <div class="btn-group" style="margin-top: 12px;">
+            <button id="btn-scan-inbox" class="btn">Quét thư mục models/inbox</button>
+            <button id="btn-rollback-model" class="btn btn-warn" disabled>Quay lại model trước (Rollback)</button>
+          </div>
+          <p id="upload-status" class="muted" style="margin-top: 8px;"></p>
+        </div>
+
+        <div class="card">
+          <h2>Cấu hình Pipeline &amp; Ngưỡng AI</h2>
+          <div class="form-grid">
+            <label>Pipeline hoạt động:
+              <select id="cfg-pipeline">
+                <option value="detect">Pipeline A: YOLO11 Detect (Trực tiếp)</option>
+                <option value="pose_mlp">Pipeline B: YOLO11-Pose + HaGRID MLP (21 khớp)</option>
+              </select>
+            </label>
+            <label>Ngưỡng tin cậy Detect (`conf`):
+              <input type="number" id="cfg-conf" min="0.1" max="0.95" step="0.05" value="0.50" />
+            </label>
+            <label>Thời gian giữ cử chỉ (`hold_duration` giây):
+              <input type="number" id="cfg-hold" min="0.2" max="3.0" step="0.1" value="0.80" />
+            </label>
+          </div>
+          <div class="btn-group" style="margin-top: 12px;">
+            <button id="btn-apply-pipeline" class="btn btn-primary">Áp dụng Pipeline &amp; Ngưỡng</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top: 16px;">
+        <h2>Danh sách Model trong Hub</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Model ID</th>
+                <th>Vai trò</th>
+                <th>Số lớp</th>
+                <th>Metrics</th>
+                <th>Cảnh báo</th>
+                <th>Trạng thái</th>
+                <th>Hành động</th>
+              </tr>
+            </thead>
+            <tbody id="models-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CAMERAS & IOT -->
+    <section id="tab-cameras" class="tab-panel">
+      <div class="grid-two">
+        <div class="card">
+          <h2>Nguồn Camera (PC &amp; Camera Nhà)</h2>
+          <div id="cameras-list" class="stack"></div>
+
+          <hr class="sep" />
+          <h3>Thêm Camera mới (RTSP / MJPEG / Video)</h3>
+          <div class="form-grid">
+            <input type="text" id="cam-id" placeholder="ID (vd: cam_phong_khach)" />
+            <input type="text" id="cam-name" placeholder="Tên hiển thị (vd: Camera Imou)" />
+            <input type="text" id="cam-room" placeholder="Phòng (vd: living_room)" value="living_room" />
+            <select id="cam-type">
+              <option value="rtsp">Camera nhà (RTSP)</option>
+              <option value="mjpeg">ESP32-CAM / Điện thoại (MJPEG)</option>
+              <option value="webcam">Webcam USB / Laptop</option>
+              <option value="video_file">File Video (.mp4)</option>
+              <option value="mock">Camera Giả lập</option>
+            </select>
+            <input type="text" id="cam-source" placeholder="URL rtsp://... hoặc index 0 hoặc đường dẫn" />
+          </div>
+          <button id="btn-add-camera" class="btn btn-primary" style="margin-top: 10px;">Thêm Camera</button>
+        </div>
+
+        <div class="card">
+          <h2>Trạng thái Adapter IoT</h2>
+          <p class="muted">Mặc định chạy Simulated Adapter. Bật Home Assistant, MQTT hoặc HTTP Webhook trong <code>configs/default.yaml</code> &amp; <code>.env</code>.</p>
+          <div id="adapters-list" class="stack"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: RULES & MAPPINGS -->
+    <section id="tab-rules" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Ánh xạ Cử chỉ → Chức năng (<span id="rules-pipeline-name">detect</span>)</h2>
+            <p class="muted">Danh sách cử chỉ được tự động cập nhật theo model đang kích hoạt.</p>
+          </div>
+          <div class="btn-group">
+            <button id="btn-preset-incabin" class="btn btn-success">Áp dụng bộ Khoang ô tô (12 cử chỉ 1 tay)</button>
+            <button id="btn-add-rule" class="btn">+ Thêm dòng</button>
+            <button id="btn-save-rules" class="btn btn-primary">Lưu cấu hình</button>
+            <button id="btn-reset-rules" class="btn btn-warn">Khôi phục mặc định</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Cử chỉ (Model)</th>
+                <th>Lệnh Smart Home</th>
+                <th>Xóa</th>
+              </tr>
+            </thead>
+            <tbody id="rules-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: LOGS -->
+    <section id="tab-logs" class="tab-panel">
+      <div class="card">
+        <h2>Nhật ký lệnh gần nhất</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Thời gian</th>
+                <th>Nguồn</th>
+                <th>Cử chỉ</th>
+                <th>Mã lệnh</th>
+                <th>Thiết bị</th>
+                <th>Chi tiết</th>
+                <th>Adapters</th>
+              </tr>
+            </thead>
+            <tbody id="events-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
