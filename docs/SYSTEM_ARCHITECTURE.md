@@ -12,33 +12,98 @@ Hệ thống được tách biệt thành **2 vòng đời độc lập**:
 2. **Vận hành cục bộ (`src/hand_smart/`)**: Tiếp nhận file kết quả sau huấn luyện qua **Model Hub**, kiểm tra tính tương thích trên GPU/CPU và chạy điều khiển thời gian thực qua Web Dashboard.
 
 ```mermaid
-flowchart LR
-    COLAB["Google Colab<br/>(best.pt / last.pt / bundle.zip)"] --> HUB["Model Hub<br/>(inspector / importer / registry)"]
-    subgraph CAM["Nguồn Camera (cameras/)"]
-        WC["WebcamSource"]
-        RTSP["RtspCameraSource"]
-        MJ["MjpegCameraSource"]
-        VF["VideoFileSource"]
-        MC["MockCameraSource"]
+flowchart TB
+    classDef colab fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#3b0764;
+    classDef hub fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f;
+    classDef cam fill:#e0f2fe,stroke:#0284c7,stroke-width:2px,color:#0c4a6e;
+    classDef ai fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a;
+    classDef control fill:#fce7f3,stroke:#db2777,stroke-width:2px,color:#831843;
+    classDef device fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d;
+    classDef ui fill:#f1f5f9,stroke:#475569,stroke-width:2px,color:#0f172a;
+
+    subgraph OFFLINE["Vòng đời 1 — Huấn luyện Offline (Google Colab)"]
+        direction LR
+        COLAB["Google Colab Pro / Free<br/>train_incabin_pro_background.ipynb<br/>train_incabin_hagridv2.ipynb"]:::colab
+        DRIVE["Google Drive Exports<br/>best.pt / last.pt / bundle.zip"]:::colab
+        COLAB --> DRIVE
     end
-    CAM --> ORCH["SystemOrchestrator<br/>(Vision Thread + Hot-Swap)"]
-    HUB --> ORCH
-    subgraph VIS["AI Plugin Layer (vision/)"]
-        ORCH --> PA["Pipeline A: YoloDetectRecognizer<br/>(YOLO11/12 & RT-DETR Detect FP16)"]
-        ORCH --> PB["Pipeline B: PoseMlpRecognizer<br/>(21 Keypoints + 89-feat MLP)"]
+
+    subgraph HUB_SG["Model Hub (src/hand_smart/models_hub/)"]
+        direction LR
+        IMPORTER["importer.py<br/>Zip Slip Guard & Chọn best.pt"]:::hub
+        INSPECTOR["inspector.py<br/>YOLO / RT-DETR / MLP + Smoke Test"]:::hub
+        REGISTRY["registry.py<br/>manifest.yaml & Rollback"]:::hub
+        IMPORTER --> INSPECTOR --> REGISTRY
     end
-    PA --> STAB["GestureStabilizer<br/>(Vote + Hold 0.8s + Release 0.35s)"]
-    PB --> STAB
-    STAB --> RULE["RuleEngine<br/>(Lock / Confirm / Slot / Preset)"]
-    RULE --> DEV["DeviceRegistry<br/>(AC / Light / Call / Media / Scenes)"]
-    DEV --> DISP["AdapterDispatcher<br/>(ThreadPoolExecutor Async)"]
-    DISP --> SIM["SimulatedAdapter"]
-    DISP --> HA["HomeAssistantAdapter"]
-    DISP --> MQTT["MqttAdapter"]
-    DISP --> HTTP["HttpWebhookAdapter"]
-    ORCH -- "MJPEG Stream" --> WEB["FastAPI + WebSocket<br/>(web/routes.py)"]
-    DEV -- "WS 15Hz State" --> WEB
+
+    subgraph CAM_SG["Lớp Camera Đa Nguồn (cameras/)"]
+        direction TB
+        WC["WebcamSource"]:::cam
+        RTSP["RtspCameraSource"]:::cam
+        MJ["MjpegCameraSource"]:::cam
+        VF["VideoFileSource"]:::cam
+        MC["MockCameraSource"]:::cam
+        CAM_MGR["CameraManager<br/>Fallback & Đọc khung hình"]:::cam
+        WC --> CAM_MGR
+        RTSP --> CAM_MGR
+        MJ --> CAM_MGR
+        VF --> CAM_MGR
+        MC --> CAM_MGR
+    end
+
+    subgraph RUNTIME_SG["Vòng đời 2 — Vận hành Thời gian thực (src/hand_smart/)"]
+        direction TB
+        ORCH["SystemOrchestrator<br/>vision-loop + Hot-Swap Lock"]:::ai
+        subgraph VIS["AI Plugin Layer (vision/)"]
+            direction LR
+            PA["Pipeline A: YoloDetectRecognizer<br/>YOLO11/12 & RT-DETR (FP16)"]:::ai
+            PB["Pipeline B: PoseMlpRecognizer<br/>YOLO11-Pose (21 khớp) + 89-feat MLP"]:::ai
+        end
+        STAB["GestureStabilizer<br/>Vote 5 frame → Hold 0.80s → Release 0.35s"]:::control
+        RULE["RuleEngine<br/>Lock / Slot 10s / Confirm 6s / Preset"]:::control
+        DEV["DeviceRegistry<br/>AC / Light / Call / Media / Scenes"]:::device
+        ORCH --> PA
+        ORCH --> PB
+        PA --> STAB
+        PB --> STAB
+        STAB --> RULE --> DEV
+    end
+
+    subgraph OUT_SG["Đầu ra IoT Bất đồng bộ & Giao diện Web"]
+        direction LR
+        DISP["AdapterDispatcher<br/>ThreadPoolExecutor (4 workers)"]:::device
+        SIM["SimulatedAdapter"]:::device
+        HA["HomeAssistantAdapter"]:::device
+        MQTT["MqttAdapter"]:::device
+        HTTP["HttpWebhookAdapter"]:::device
+        WEB["FastAPI + WebSocket<br/>MJPEG Feed & WS 15 Hz"]:::ui
+        DISP --> SIM
+        DISP --> HA
+        DISP --> MQTT
+        DISP --> HTTP
+    end
+
+    DRIVE --> IMPORTER
+    REGISTRY -- "Hot-Swap Engine" --> ORCH
+    CAM_MGR -- "BGR Frame" --> ORCH
+    DEV -- "ActionEvent Async" --> DISP
+    ORCH -- "MJPEG Stream" --> WEB
+    DEV -- "WS 15 Hz State" --> WEB
 ```
+
+#### Giải thích chi tiết luồng hoạt động qua Biểu đồ 1
+
+Kiến trúc tách đôi giúp phần nặng tài nguyên (huấn luyện) không bao giờ chạm vào máy chạy thực tế trên xe, chỉ giao tiếp qua **Model Hub**:
+
+1. **Luồng Offline → Model Hub (Vòng đời 1 → 2)**:
+   - Trên Google Colab (`train_incabin_pro_background.ipynb` hoặc `train_incabin_hagridv2.ipynb`), quá trình huấn luyện tạo ra `best.pt`, `last.pt` và đóng gói thành `bundle.zip` trên Google Drive.
+   - Khi bạn kéo thả `.zip`/`.pt` vào Web Dashboard (hoặc đặt vào `models/inbox/`), `importer.py` giải nén an toàn (chặn Zip Slip), ưu tiên chọn `weights/best.pt`, rồi chuyển cho `inspector.py` phân tích định dạng (`YOLO`, `RT-DETR`, hay `GestureMLP`) và chạy `smoke_test_model` trên GPU/CPU.
+   - Cuối cùng `registry.py` ghi `manifest.yaml`, đánh dấu model sẵn sàng và lưu điểm **Rollback** để `SystemOrchestrator` nạp nóng (**Hot-Swap**) ngay khi đang chạy mà không cần tắt camera hay khởi động lại server.
+2. **Luồng Runtime thời gian thực (Vòng đời 2)**:
+   - **Thu nhận hình ảnh**: 5 loại nguồn (`Webcam`, `RTSP`, `MJPEG`, `VideoFile`, `Mock`) đều đi qua một cổng thống nhất `CameraManager` (tự fallback sang `MockCameraSource` nếu camera thật mất kết nối) để cấp từng khung hình BGR cho `SystemOrchestrator`.
+   - **Suy luận AI**: `SystemOrchestrator` chọn **Pipeline A** (`YoloDetectRecognizer` hỗ trợ cả `YOLO11/12` và `RT-DETR` ở FP16) hoặc **Pipeline B** (`PoseMlpRecognizer`: 21 điểm khớp + `GestureMLP` 89 đặc trưng) tùy cấu hình đang kích hoạt.
+   - **Lọc nhiễu & Kiểm soát an toàn**: Mọi dự đoán thô phải đi qua `GestureStabilizer` (lọc đa số 5 khung hình + giữ đủ `0.80s` + khóa chống lặp mở lại sau `0.35s`) rồi qua `RuleEngine` (kiểm tra Khóa an toàn, Slot thiết bị `10s`, Xác nhận 2 bước `6s`, hoặc Preset 13 lớp In-Cabin).
+   - **Thực thi không chặn luồng camera**: `DeviceRegistry` cập nhật trạng thái thiết bị tức thì, đẩy sự kiện bất đồng bộ sang `AdapterDispatcher` (`ThreadPoolExecutor` 4 luồng cho `Simulated` / `Home Assistant` / `MQTT` / `HTTP Webhook`) để độ trễ mạng IoT không làm tụt FPS camera; đồng thời `SystemOrchestrator` và `DeviceRegistry` cấp luồng MJPEG + JSON WebSocket `15 Hz` cho giao diện Web.
 
 ---
 
@@ -48,33 +113,62 @@ Mỗi chu kỳ trong luồng nền `vision-loop` (`SystemOrchestrator._vision_lo
 
 ```mermaid
 sequenceDiagram
+    autonumber
     participant Cam as CameraManager
-    participant Loop as VisionLoop Thread
+    participant VLoop as VisionLoop Thread
     participant AI as Active Recognizer
     participant Rule as RuleEngine
     participant Stab as GestureStabilizer
     participant Dev as DeviceRegistry
     participant Pool as AdapterDispatcher
-    participant UI as Web Browser (WS / MJPEG)
+    participant UI as Web Browser
 
-    Cam->>Loop: read_frame() -> frame BGR
-    Loop->>Loop: cv2.flip(frame, 1) nếu mirror=True
-    Loop->>AI: predict(frame) [dưới _vision_lock]
-    AI-->>Loop: list[HandDetection]
-    Loop->>Rule: select_primary_detection() & resolve_action()
-    Rule-->>Loop: candidate_action
-    Loop->>Stab: update(candidate_action, now)
-    alt Giữ đủ hold_duration (0.8s)
-        Stab-->>Loop: triggered_action != None
-        Loop->>Rule: evaluate_trigger(triggered_action, now)
-        Rule-->>Loop: execute_actions[] (sau khi qua Lock/Slot/Confirm)
-        Loop->>Dev: execute_action() -> ExecutionOutcome
-        Dev-->>Pool: dispatch_async(ActionEvent)
-        Pool-->>Dev: attach_adapter_results()
+    rect rgba(224, 242, 254, 0.35)
+        Cam->>VLoop: read_frame() → frame BGR
+        VLoop->>VLoop: cv2.flip(frame, 1) nếu mirror=True
     end
-    Loop->>Loop: draw_detections_overlay() + encode JPEG (nếu có client xem)
-    UI<<-->>Loop: WS /ws/state (15 Hz) & GET /api/video/feed (MJPEG)
+
+    rect rgba(219, 234, 254, 0.35)
+        VLoop->>AI: predict(frame) dưới _vision_lock
+        AI-->>VLoop: list HandDetection
+        VLoop->>Rule: select_primary_detection() & resolve_action()
+        Rule-->>VLoop: candidate_action
+    end
+
+    rect rgba(252, 231, 243, 0.35)
+        VLoop->>Stab: update(candidate_action, now)
+        alt Giữ đủ hold_duration (0.80s)
+            Stab-->>VLoop: triggered_action ≠ None
+            VLoop->>Rule: evaluate_trigger(triggered_action, now)
+            Rule-->>VLoop: execute_actions (sau Lock / Slot / Confirm)
+            VLoop->>Dev: execute_action() → ExecutionOutcome
+            Dev-)Pool: dispatch_async(ActionEvent)
+            Pool-->>Dev: attach_adapter_results(event_id, results)
+        end
+    end
+
+    rect rgba(220, 252, 231, 0.35)
+        VLoop->>VLoop: draw_detections_overlay() + encode JPEG khi _stream_clients > 0
+        VLoop-->>UI: GET /api/video/feed (MJPEG Stream)
+        VLoop-->>UI: WS /ws/state (JSON trạng thái 15 Hz)
+        UI->>VLoop: REST API (đổi model / luật / camera)
+    end
 ```
+
+#### Giải thích chi tiết từng bước (khớp số thứ tự 1 → 16 trên biểu đồ)
+
+1. **Pha 1 — Thu nhận & Tiền xử lý (Bước 1–2)**:
+   - **(1)** Luồng nền `vision-loop` gọi `CameraManager.read_frame()` để lấy khung hình BGR mới nhất. Với camera RTSP/MJPEG, buffer cũ được ghi đè liên tục ở luồng đọc riêng để không bị trễ hình.
+   - **(2)** Nếu `mirror=True`, ảnh được lật ngang (`cv2.flip`) để cử chỉ tay hiển thị thuận mắt người dùng trên màn hình.
+2. **Pha 2 — Suy luận AI & Chọn bàn tay ưu tiên (Bước 3–6)**:
+   - **(3–4)** `vision-loop` giữ khóa `_vision_lock` trong lúc gọi `predict(frame)` nhằm bảo đảm an toàn tuyệt đối khi người dùng bấm chuyển model nóng (**Hot-Swap**) ở Web UI.
+   - **(5–6)** Nếu khung hình có nhiều bàn tay, `RuleEngine.select_primary_detection()` chấm điểm ưu tiên: **cử chỉ đã gán lệnh (`priority=2`) > cử chỉ khác (`priority=1`) > `no_gesture` (`priority=0`)**, rồi ánh xạ thành `candidate_action`.
+3. **Pha 3 — Lọc nhiễu thời gian & Thực thi bất đồng bộ (Bước 7–12)**:
+   - **(7)** `GestureStabilizer.update()` bỏ phiếu đa số trên 5 khung hình gần nhất và tích lũy thời gian giữ.
+   - **(8–12)** Chỉ khi người lái giữ ổn định đủ `0.80s`, `triggered_action` mới được phát ra **1 lần duy nhất**, đi qua `RuleEngine.evaluate_trigger()` kiểm tra khóa/slot/xác nhận 2 bước, cập nhật `DeviceRegistry`, rồi bắn `ActionEvent` sang `AdapterDispatcher` chạy bất đồng bộ (mũi tên async `-)` ở bước 11) để kết quả IoT gắn ngược lại sau mà không làm khựng camera.
+4. **Pha 4 — Vẽ Overlay & Giao tiếp Web Dashboard (Bước 13–16)**:
+   - **(13–14)** Hệ thống chỉ nén JPEG khi `_stream_clients > 0` (tiết kiệm CPU khi không ai mở trình duyệt) và phát liên tục qua `GET /api/video/feed`.
+   - **(15–16)** Trạng thái thiết bị, thanh tiến trình giữ cử chỉ `0.8s`, FPS và nhật ký được đẩy xuống trình duyệt qua WebSocket `15 Hz`; chiều ngược lại trình duyệt gửi yêu cầu REST API lên orchestrator khi đổi model, camera hoặc cấu hình luật.
 
 ---
 
@@ -90,6 +184,52 @@ sequenceDiagram
 ### 3.2. Model Hub (`src/hand_smart/models_hub/`)
 
 Chịu trách nhiệm tiếp nhận và kiểm chứng model mà không cần chạy bất kỳ mã huấn luyện nào.
+
+```mermaid
+flowchart LR
+    classDef ui fill:#f1f5f9,stroke:#475569,stroke-width:2px,color:#0f172a;
+    classDef hub fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f;
+    classDef ai fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a;
+    classDef device fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d;
+
+    subgraph SRC["3 Cửa ngõ Nhập Model"]
+        direction TB
+        WEB_UP["Web Upload<br/>POST /api/models/import"]:::ui
+        INBOX["Thư mục models/inbox/<br/>scan_inbox()"]:::ui
+        CLI["CLI<br/>import-model"]:::ui
+    end
+
+    EXT["_safe_extract_zip()<br/>Chặn Zip Slip & Chọn ưu tiên<br/>weights/best.pt → best.pt → last.pt"]:::hub
+    INSP["inspect_checkpoint()<br/>Phân tích cấu trúc .pt"]:::hub
+
+    ARCH_RT["architecture: rtdetr<br/>load via RTDETR()"]:::ai
+    ARCH_YL["architecture: yolo<br/>load via YOLO()"]:::ai
+    ARCH_ML["architecture: mlp<br/>GestureMLP (89-feat)"]:::ai
+
+    SMOKE["smoke_test_model()<br/>Chạy thử ảnh giả 480x640 / vector 89-d<br/>trên CUDA GPU hoặc CPU"]:::hub
+    SAVE["Lưu models/&lt;model_id&gt;/<br/>model.pt + manifest.yaml + artifacts"]:::device
+    HOT["Hot-Swap & Rollback<br/>save_rollback_point()"]:::device
+
+    WEB_UP --> EXT
+    INBOX --> EXT
+    CLI --> EXT
+    EXT --> INSP
+
+    INSP -- "RTDETRDetectionModel" --> ARCH_RT
+    INSP -- "YOLO model / ema" --> ARCH_YL
+    INSP -- "model_state_dict + idx_to_class" --> ARCH_ML
+
+    ARCH_RT --> SMOKE
+    ARCH_YL --> SMOKE
+    ARCH_ML --> SMOKE
+    SMOKE --> SAVE --> HOT
+```
+
+#### Giải thích chi tiết luồng hoạt động qua Biểu đồ 3
+
+1. **Tiếp nhận & Giải nén an toàn (`importer.py`)**: Dù nạp qua Web UI, quét thư mục `models/inbox/`, hay CLI, mọi gói `.zip` từ Colab đều đi qua `_safe_extract_zip()` để chuẩn hóa đường dẫn đích và từ chối mọi đường dẫn thoát thư mục (`../../`, chống lỗ hổng **Zip Slip**). Nếu gói có nhiều checkpoint, hệ thống tự ưu tiên `weights/best.pt` → `best.pt` → `weights/last.pt` → `last.pt` và gom thêm `args.yaml`, `results.csv`, biểu đồ huấn luyện.
+2. **Tự nhận diện kiến trúc (`inspector.py`)**: `inspect_checkpoint()` nạp file trên CPU (`map_location="cpu"`) và tự phân nhánh chính xác giữa **RT-DETR** (`RTDETRDetectionModel` → gọi `ultralytics.RTDETR()`), **YOLO** (`ultralytics.YOLO()`), và **HaGRID GestureMLP** (`model_state_dict` + `idx_to_class`). Nếu thiếu bước phân biệt này, nạp trọng số RT-DETR bằng `YOLO()` sẽ bị sai metadata và lỗi resize đầu vào.
+3. **Smoke Test & Lưu Manifest (`registry.py`)**: Trước khi đưa vào danh sách dùng được, `smoke_test_model()` đẩy thử 1 khung hình giả `480×640×3` (hoặc vector `1×89` cho MLP) trên GPU/CPU để chắc chắn trọng số không bị hỏng hay thiếu thư viện, rồi lưu `manifest.yaml`. Khi chuyển model mới, `ModelRegistry` lưu điểm **Rollback** để khôi phục ngay chỉ bằng 1 bấm nút nếu model mới nhận diện chưa đạt kỳ vọng.
 
 - **`inspector.py` (`inspect_checkpoint` & `smoke_test_model`)**:
 
@@ -126,6 +266,53 @@ Chịu trách nhiệm tiếp nhận và kiểm chứng model mà không cần ch
 
 Tất cả engine đều cài đặt `BaseGestureRecognizer` (`load()`, `predict(frame_bgr) -> list[HandDetection]`, `unload()`, `supported_gestures`, `model_ids`).
 
+```mermaid
+flowchart TB
+    classDef cam fill:#e0f2fe,stroke:#0284c7,stroke-width:2px,color:#0c4a6e;
+    classDef ai fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a;
+    classDef control fill:#fce7f3,stroke:#db2777,stroke-width:2px,color:#831843;
+    classDef device fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d;
+
+    IN_FRAME["Khung hình BGR đầu vào (mirror applied)"]:::cam
+
+    subgraph PIPE_A["Pipeline A — YoloDetectRecognizer (1 giai đoạn)"]
+        direction TB
+        A1["load_ultralytics_model()<br/>YOLO11 / YOLO12 / RT-DETR"]:::ai
+        A2["predict(imgsz, conf, half=FP16)<br/>Xuất trực tiếp BBox + Class + Conf"]:::ai
+        A1 --> A2
+    end
+
+    subgraph PIPE_B["Pipeline B — PoseMlpRecognizer (2 giai đoạn)"]
+        direction TB
+        B1["YOLO11-Pose<br/>Bắt BBox + 21 Keypoints"]:::ai
+        B2["resolve_keypoints()<br/>Sửa lỗi BUGGY_FLIP_PERM & lọc xương nhảy"]:::control
+        B3["extract_features_single()<br/>Trích 89 đặc trưng hình học bất biến"]:::control
+        B4["Chuẩn hóa Z-score & GestureMLP<br/>3 tầng Linear-BN-SiLU-Dropout + Softmax"]:::ai
+        B1 --> B2 --> B3 --> B4
+    end
+
+    OUT_DET["list HandDetection<br/>(gesture_name, conf, bbox, keypoints)"]:::device
+    OVL["overlay.py<br/>Vẽ BBox phân màu & khung xương 21 khớp"]:::device
+
+    IN_FRAME --> A1
+    IN_FRAME --> B1
+    A2 --> OUT_DET
+    B4 --> OUT_DET
+    OUT_DET --> OVL
+```
+
+#### Giải thích chi tiết luồng hoạt động qua Biểu đồ 4
+
+Cả hai pipeline đều nhận chung đầu vào `frame_bgr` và trả ra cùng một kiểu dữ liệu chuẩn `list[HandDetection]`, giúp toàn bộ tầng lọc/luật/IoT phía sau hoạt động giống hệt nhau:
+
+1. **Nhánh Pipeline A (`YoloDetectRecognizer`) — Nhanh & mạnh về bối cảnh**:
+   - Phù hợp khi muốn **1 bước suy luận duy nhất** bằng **YOLO11/12** (FPS rất cao trên GPU yếu/laptop) hoặc **RT-DETR** (dùng cơ chế Attention toàn cục, xử lý tốt **ngược sáng cửa kính, bóng đổ vô-lăng và không cần NMS** khi hai tay vắt chéo).
+2. **Nhánh Pipeline B (`PoseMlpRecognizer`) — Bất biến màu da & hình học**:
+   - **Bước 1 (`YOLO11-Pose`)**: Chỉ tìm vùng bàn tay (`hand`) và 21 điểm khớp tọa độ `(x, y, conf)`.
+   - **Bước 2 (`resolve_keypoints`)**: Tính chỉ số giải phẫu `skeleton_anatomical_cost` để phát hiện và đảo ngược lỗi tráo nhãn đốt ngón tay khi lật ảnh của Ultralytics (`BUGGY_FLIP_PERM`), đồng thời kìm các đốt bị che khuất để xương không nhảy vọt.
+   - **Bước 3 (`extract_features_single`)**: Biến 21 khớp `(21×2)` thành **vector 89 đặc trưng bất biến vị trí & tỷ lệ** (`42` tọa độ chuẩn hóa theo cổ tay & kích thước lòng bàn tay + `15` góc khớp + `15` khoảng cách xuyên tâm + `10` khoảng cách từng cặp đầu ngón + `5` tỉ lệ độ thẳng ngón + `2` hướng trục `0 → 9`).
+   - **Bước 4 (`GestureMLP`)**: Chuẩn hóa Z-score theo `feat_mean`/`feat_std` lưu trong checkpoint rồi đưa qua mạng MLP 3 tầng để lấy xác suất cử chỉ. Nếu xác suất `< mlp_conf`, tự động hạ về `no_gesture` để tránh bấm nhầm.
+
 - **Pipeline A — `YoloDetectRecognizer` (`yolo_detect.py`)**:
   - Nạp model `gesture_detector` (YOLO11/YOLO12 hoặc RT-DETR qua `load_ultralytics_model`), hỗ trợ bộ 34 lớp hoặc bộ In-Cabin 13 lớp, chạy `half=True` (FP16) khi phát hiện CUDA GPU.
 - **Pipeline B — `PoseMlpRecognizer` (`pose_mlp.py` + `features.py`)**:
@@ -136,6 +323,46 @@ Tất cả engine đều cài đặt `BaseGestureRecognizer` (`load()`, `predict
 - **`overlay.py`**: Vẽ bounding box phân màu (xanh lá = cử chỉ đã gán lệnh, xanh lơ = cử chỉ chưa gán, xám = `no_gesture`), nhãn lệnh và khung xương 21 điểm nếu `keypoints` khác `None`.
 
 ### 3.5. Bộ ổn định & Máy luật (`src/hand_smart/gestures/` & `src/hand_smart/rules/`)
+
+```mermaid
+stateDiagram-v2
+    classDef ui fill:#f1f5f9,stroke:#475569,stroke-width:2px,color:#0f172a
+    classDef ai fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+    classDef control fill:#fce7f3,stroke:#db2777,stroke-width:2px,color:#831843
+    classDef device fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+    classDef warn fill:#fee2e2,stroke:#dc2626,stroke-width:2px,color:#7f1d1d
+
+    [*] --> IDLE
+    IDLE --> VOTING : Phát hiện cử chỉ khác NO_ACTION
+    VOTING --> IDLE : Dưới 3/5 phiếu trong vote_window
+    VOTING --> HOLDING : Đạt đa số >= 3/5 phiếu
+    HOLDING --> VOTING : Đổi cử chỉ trước khi đủ 0.80s
+    HOLDING --> TRIGGERED : Giữ ổn định >= hold_duration (0.80s)
+    TRIGGERED --> RULE_GUARD : Phát triggered_action đúng 1 lần
+    RULE_GUARD --> LOCKED : Kiểm tra Lock / Slot (10s) / Confirm (6s)
+    LOCKED --> LOCKED : Vẫn giữ nguyên tay (chặn lặp lệnh)
+    LOCKED --> RELEASING : Hạ tay hoặc về NO_ACTION
+    RELEASING --> LOCKED : Giơ lại trước 0.35s
+    RELEASING --> IDLE : NO_ACTION liên tục >= 0.35s
+
+    class IDLE,RELEASING ui
+    class VOTING,HOLDING ai
+    class TRIGGERED,RULE_GUARD control
+    class LOCKED warn
+```
+
+#### Giải thích chi tiết luồng hoạt động qua Biểu đồ 5 (3 tình huống lái xe thực tế)
+
+1. **Tình huống 1 — Giơ tay thoáng qua / đánh lái vô-lăng (Chống nhiễu ở `VOTING` & `HOLDING`)**:
+   - Nếu mô hình AI chỉ nhận nhầm 1–2 khung hình do bóng nắng lướt qua, bộ đếm cửa sổ trượt `vote_window = 5` (yêu cầu đa số `≥ 3/5` phiếu) sẽ gạt bỏ ngay và quay về `IDLE`.
+   - Nếu bạn lỡ giơ tay định bật điều hòa nhưng đổi ý rút tay lại trước `0.80s`, `HOLDING` bị hủy sạch mà không có lệnh nào được gửi đi.
+2. **Tình huống 2 — Giữ tay đủ `0.80s` và giữ tiếp (Chống spam lệnh ở `LOCKED` & `RELEASING`)**:
+   - Ngay khi `hold_progress` chạm `1.0` (`0.80s`), hệ thống đi qua `TRIGGERED` → `RULE_GUARD` để phát **đúng 1 lệnh duy nhất**, rồi lập tức khóa sang trạng thái `LOCKED`.
+   - Dù bạn có giữ nguyên tay thêm 3–5 giây sau đó, máy trạng thái vẫn xoay vòng tại `LOCKED → LOCKED`, tuyệt đối không tăng nhiệt độ điều hòa hay bật/tắt đèn liên tục. Chỉ khi bạn hạ tay hoặc đưa về `no_gesture` liên tục tối thiểu `release_duration = 0.35s` (tránh nhấp nháy 1–2 frame mất dấu), hệ thống mới chuyển qua `RELEASING → IDLE` để sẵn sàng cho lệnh kế tiếp.
+3. **Tình huống 3 — Các lớp bảo vệ trong `RULE_GUARD` (`RuleEngine`)**:
+   - **Khóa an toàn (`SYSTEM_TOGGLE_LOCK`)**: Khi xe đang khóa cử chỉ (tránh hành khách/trẻ em nghịch tay), chỉ riêng cử chỉ mở khóa có cờ `bypasses_lock=True` mới đi xuyên qua được.
+   - **Xác nhận 2 bước (`6.0s`)**: Các lệnh nhạy cảm như `SCENE_ALL_OFF` sẽ vào hàng chờ xác nhận; phải giơ `SYSTEM_CONFIRM` trong `6.0s` mới thực thi (hoặc `SYSTEM_CANCEL` để hủy).
+   - **Chọn thiết bị theo Slot (`10.0s`)**: Khi kích hoạt `SELECT_SLOT_1..4`, các cử chỉ tăng/giảm chung trong `10.0s` kế tiếp sẽ tự điều hướng vào đúng thiết bị của Slot đó.
 
 - **`GestureStabilizer` (`stabilizer.py`)**:
   1. **Lọc nhiễu khung hình**: `deque(maxlen=vote_window)` (mặc định 5) yêu cầu đa số tối thiểu `(N + 1) // 2` phiếu mới chuyển trạng thái ứng viên.

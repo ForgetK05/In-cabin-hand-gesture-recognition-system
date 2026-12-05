@@ -9,7 +9,7 @@ Hệ thống được thiết kế theo hướng **tách biệt hoàn toàn vi�
 - **Colab Model Hub (`src/hand_smart/models_hub/`)**:
   - Chỉ cần tải về `best.pt`, `last.pt` hoặc nén cả thư mục `runs/.../trainX` thành `.zip` rồi kéo thả lên Web Dashboard (hoặc chép vào `models/inbox/`).
   - Tự đọc siêu dữ liệu (`task`, `names`, `kpt_shape`, `imgsz`, `mAP`, `ultralytics_version`), phân loại vai trò (`gesture_detector`, `hand_pose`, `custom_mlp`, `hand_detector`, `gesture_classifier`) và chạy smoke test trên GPU/CPU.
-  - Hỗ trợ chuyển đổi nóng giữa **Pipeline A (YOLO11 Detect trực tiếp)** và **Pipeline B (YOLO11-Pose 21 khớp + HaGRID MLP)** kèm nút **Rollback**.
+  - Hỗ trợ chuyển đổi nóng giữa **Pipeline A (YOLO11/12 & RT-DETR Detect trực tiếp)** và **Pipeline B (YOLO11-Pose 21 khớp + HaGRID MLP)** kèm nút **Rollback**.
 - **Đa nguồn Camera (`src/hand_smart/cameras/`)**:
   - Hỗ trợ Webcam laptop/USB, Camera nhà (RTSP/ONVIF), ESP32-CAM / điện thoại (MJPEG), file video `.mp4`, và chế độ giả lập `--mock-camera`.
 - **Bộ lọc & Luật mở rộng (`src/hand_smart/gestures/` & `rules/`)**:
@@ -17,6 +17,31 @@ Hệ thống được thiết kế theo hướng **tách biệt hoàn toàn vi�
   - Hỗ trợ cử chỉ hệ thống (`timeout` khóa/mở khóa, `ok` xác nhận lệnh nhạy cảm `xsign`, `stop` hủy), chọn nhanh thiết bị theo Slot (`one`–`four`), và kịch bản (`hand_heart` Thư giãn, `holy` Đi ngủ).
 - **Device Adapters (`src/hand_smart/devices/`)**:
   - Mặc định chạy `SimulatedAdapter` (Điều hòa, Đèn, Cuộc gọi, Media) và sẵn cổng mở rộng bất đồng bộ cho **Home Assistant**, **MQTT**, **HTTP Webhook**.
+
+### Luồng hoạt động tổng quan
+
+```mermaid
+flowchart LR
+    classDef colab fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#3b0764;
+    classDef hub fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f;
+    classDef ai fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a;
+    classDef control fill:#fce7f3,stroke:#db2777,stroke-width:2px,color:#831843;
+    classDef device fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d;
+
+    C1["1. Google Colab<br/>Train RT-DETR / YOLO<br/>Xuất best.pt / .zip"]:::colab
+    C2["2. Model Hub<br/>Kiểm chứng & Smoke Test<br/>Hot-Swap + Rollback"]:::hub
+    C3["3. Vision AI<br/>Pipeline A (Detect)<br/>Pipeline B (Pose+MLP)"]:::ai
+    C4["4. Stabilizer & Rules<br/>Vote 5f + Hold 0.8s<br/>Lock / Slot / Confirm"]:::control
+    C5["5. Devices & Web UI<br/>AC / Đèn / Gọi / Media<br/>IoT Async + Dashboard"]:::device
+
+    C1 --> C2 --> C3 --> C4 --> C5
+```
+
+- **1. Google Colab**: Huấn luyện mô hình 13 lớp In-Cabin (`RT-DETR` hoặc `YOLO11/12`) với tăng cường ngày/đêm IR rồi xuất `.zip` lên Google Drive.
+- **2. Model Hub**: Nạp file `.pt`/`.zip`, chặn Zip Slip, tự phân loại kiến trúc (`YOLO`/`RT-DETR`/`MLP`), chạy smoke test GPU và hỗ trợ chuyển đổi nóng kèm Rollback.
+- **3. Vision AI**: Nhận diện bàn tay từ Webcam/RTSP/MJPEG/Video theo 1 trong 2 pipeline (`Detect` trực tiếp hoặc `Pose 21 khớp + MLP 89 đặc trưng`).
+- **4. Stabilizer & Rules**: Bỏ phiếu 5 khung hình, giữ ổn định `0.8s`, khóa chống lặp `0.35s` và kiểm tra Khóa an toàn / Slot / Xác nhận 2 bước.
+- **5. Devices & Web UI**: Thực thi lệnh tức thì trên giả lập hoặc qua Home Assistant / MQTT / Webhook bất đồng bộ, đồng thời phát video MJPEG & WebSocket `15 Hz` lên Web Dashboard.
 
 ---
 

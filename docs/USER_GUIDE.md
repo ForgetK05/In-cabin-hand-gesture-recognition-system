@@ -47,16 +47,41 @@ D:\anaconda3\envs\hand_env\python.exe -m hand_smart.main serve --mock-camera
 
 Hệ thống **không train trực tiếp trên máy cá nhân**. Toàn bộ việc huấn luyện thực hiện trên Google Colab, sau đó chỉ đưa file kết quả (`.pt` hoặc `.zip`) vào hệ thống để dùng ngay.
 
+```mermaid
+flowchart LR
+    classDef colab fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#3b0764;
+    classDef hub fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f;
+    classDef ai fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a;
+    classDef control fill:#fce7f3,stroke:#db2777,stroke-width:2px,color:#831843;
+    classDef device fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d;
+
+    U1["Bước 1: Colab Pro / Free<br/>Chọn RT-DETR hoặc YOLO<br/>Chạy ngầm (tắt tab vẫn chạy)"]:::colab
+    U2["Bước 2: Google Drive<br/>Tự lưu checkpoint & xuất<br/>incabin_13_*_bundle.zip"]:::colab
+    U3["Bước 3: Model Hub<br/>Kéo thả Web / models/inbox<br/>Hoặc CLI import-model"]:::hub
+    U4["Bước 4: Smoke Test<br/>Tự kiểm tra lớp & GPU<br/>Kích hoạt nóng (Hot-Swap)"]:::ai
+    U5["Bước 5: Vận hành<br/>Bật Preset Khoang ô tô 13 lớp<br/>Điều khiển 1 tay (giữ 0.8s)"]:::device
+
+    U1 --> U2 --> U3 --> U4 --> U5
+```
+
+**Giải thích quy trình đi qua từng bước trên biểu đồ:**
+- **Bước 1 → 2 (Colab → Drive)**: Notebook Colab tự tải dữ liệu HaGRIDv2, mô phỏng ngày/đêm hồng ngoại (IR/Low-light), train trên SSD cục bộ và tự động đồng bộ checkpoint cùng file đóng gói `.zip` về Google Drive.
+- **Bước 3 → 4 (Drive → Model Hub)**: Khi đưa `.zip` hoặc `best.pt` vào máy, Model Hub tự đọc kiến trúc (`RT-DETR`, `YOLO`, hoặc `MLP`), kiểm tra đủ 13 lớp, chạy smoke test GPU/CPU rồi chuyển model vào trạng thái chạy thật ngay lập tức (**Hot-Swap**).
+- **Bước 5 (Vận hành thực tế)**: Áp dụng bộ luật **Khoang ô tô 13 lớp** để khóa cử chỉ 2 tay, dùng 12 cử chỉ 1 tay giữ `0.8s` để điều khiển điều hòa, đèn, cuộc gọi và media trên Dashboard.
+
 ### Bước 1: Huấn luyện bộ 13 lớp Khoang ô tô (In-Cabin) trên Google Colab
-1. Tải file `colab/train_incabin_hagridv2.ipynb` lên **Google Colab** (`File -> Upload notebook`).
-2. Bật GPU trên Colab: `Runtime -> Change runtime type -> T4 GPU` (Free) hoặc `L4 / A100` (Pro).
-3. Ở **Cell 1**, chọn `PROFILE = "free"` (hoặc `"pro"` nếu dùng Colab Pro) rồi chạy lần lượt **Cell 1 → Cell 7**:
-   - Notebook tải tập con ~10 GB của HaGRID v2 (`testdummyvt/hagRIDv2_512px_10GB`) thay vì toàn bộ 119.4 GB.
-   - Tự lọc đúng **13 lớp chuẩn khoang lái** (`configs/incabin_classes.yaml`): 12 cử chỉ 1 tay rõ ràng + `no_gesture`.
-   - Tự chuyển ~25% ảnh train sang giả lập ban đêm / camera hồng ngoại (Night + Grayscale IR).
-   - Lưu checkpoint mỗi 5 epoch lên Google Drive (`/content/drive/MyDrive/hand_smart_colab/runs`) và tự nối lại nếu Colab bị ngắt.
-   - **(Tùy chọn – Cell 6)**: Nếu bạn có tự quay thêm ảnh khoang xe thật (đặc biệt ảnh tay cầm vô-lăng/cần số gán nhãn `no_gesture`), đặt dataset theo chuẩn YOLO vào `MyDrive/hand_smart_colab/my_cabin_dataset/data.yaml` để fine-tune tiếp 15 epoch.
-4. Khi chạy xong **Cell 7**, tải file `/content/drive/MyDrive/hand_smart_colab/incabin_13_bundle.zip` (hoặc `weights/best.pt`) về máy tính.
+
+Chọn **1 trong 2 notebook** trong thư mục `colab/`:
+
+- **Lựa chọn A (Khuyên dùng cho Colab Pro A100 / L4 — Tắt tab vẫn chạy)**:
+  1. Tải file `colab/train_incabin_pro_background.ipynb` lên **Google Colab** (`File -> Upload notebook`).
+  2. Chọn `Runtime -> Change runtime type -> A100 GPU (hoặc L4) + High-RAM` và bật **Background execution**.
+  3. Chạy **Cell 1** (chọn `MODEL_CHOICE`: mặc định `rtdetr-l`, hoặc `rtdetr-x`, `yolo12m`, `yolo11m`) và xác nhận quyền kết nối Google Drive 1 lần.
+  4. Bấm chạy **Cell 2** — khi thấy thông báo `[STARTED] Unattended pipeline started`, bạn **có thể tắt tab Colab trên máy**. Notebook sẽ tự tải 13 lớp HaGRIDv2 512px gốc (`hukenovs/hagrid`), áp dụng giả lập IR (CLAHE) & thiếu sáng (Gamma/Shadow), đồng bộ checkpoint về `MyDrive/hand_smart_colab/runs/` sau mỗi epoch, đánh giá riêng **Ngày (RGB) vs Đêm (IR)**, đóng gói `incabin_13_<model>_bundle.zip` vào `MyDrive/hand_smart_colab/exports/` và tự giải phóng GPU khi hoàn tất.
+- **Lựa chọn B (Bản gọn ~10 GB cho Colab Free T4 hoặc chạy nhanh)**:
+  1. Tải file `colab/train_incabin_hagridv2.ipynb` lên **Google Colab** và chọn GPU `T4` (hoặc `L4 / A100`).
+  2. Ở **Cell 1**, chọn `PROFILE = "free"` (hoặc `"pro"`) rồi chạy lần lượt **Cell 1 → Cell 7**: tải tập con 10 GB (`testdummyvt/hagRIDv2_512px_10GB`), lọc 13 lớp, mô phỏng 25% ảnh đêm/IR, lưu checkpoint mỗi 5 epoch và xuất `MyDrive/hand_smart_colab/incabin_13_bundle.zip`.
+  3. *(Tùy chọn – Cell 6)*: Nếu có dữ liệu khoang xe thật tại `MyDrive/hand_smart_colab/my_cabin_dataset/data.yaml`, notebook tự fine-tune thêm 15 epoch.
 
 ### Bước 2: Nạp file `.pt` hoặc `.zip` vào hệ thống (chọn 1 trong 3 cách)
 
@@ -86,7 +111,7 @@ Hệ thống **không train trực tiếp trên máy cá nhân**. Toàn bộ vi�
    - Bấm **Tạm dừng**, **Lật gương**, **Khung/Khớp**, **Chụp ảnh** (lưu vào thư mục `snapshots/`).
    - Bấm **Giả lập gọi đến** để thử nghiệm nhận/từ chối cuộc gọi, hoặc thử trực tiếp các nút trên 4 thẻ thiết bị (**Điều hòa**, **Đèn phòng**, **Cuộc gọi**, **Nhạc & Media**) và 3 kịch bản nhanh.
 2. **Tab `Model Hub (Colab)`**:
-   - Nhập model mới, chuyển đổi giữa **Pipeline A (`YOLO11 Detect`)** và **Pipeline B (`YOLO11-Pose + HaGRID MLP` hiển thị 21 khớp xương)**.
+   - Nhập model mới, chuyển đổi giữa **Pipeline A (`YOLO11/12 & RT-DETR Detect`)** và **Pipeline B (`YOLO11-Pose + HaGRID MLP` hiển thị 21 khớp xương)**.
    - Nếu model mới nhận chưa tốt như ý, bấm **Quay lại model trước (Rollback)** để khôi phục tức thì.
    - Tinh chỉnh ngưỡng tin cậy `conf` và thời gian giữ lệnh `hold_duration`.
 3. **Tab `Luật & Cử chỉ`**:
