@@ -105,6 +105,15 @@ def test_colab_pro_background_notebook_valid_and_synced():
     for key in ("rtdetr-l", "yolo12m", "yolo11m"):
         assert key in ns["MODEL_PRESETS"]
 
+    assert "IMAGE_SHORT_SIDE" in code_cells[0]
+
     trainer_src = code_cells[1]
-    for marker in ("on_fit_epoch_end", "createCLAHE", "runtime.unassign", "eval_day_vs_night.json", "hagridv2_full_13"):
+    for marker in (
+        "on_fit_epoch_end",
+        "createCLAHE",
+        "runtime.unassign",
+        "eval_day_vs_night.json",
+        "hagridv2_full_13",
+        "dataset_cache",
+    ):
         assert marker in trainer_src
