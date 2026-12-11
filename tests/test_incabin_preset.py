@@ -6,6 +6,7 @@ import json
 import shutil
 from pathlib import Path
 
+import pytest
 import yaml
 from fastapi.testclient import TestClient
 
@@ -40,6 +41,8 @@ def test_incabin_classes_yaml_matches_detector():
 
 def test_colab_incabin_notebook_valid_and_synced():
     nb_path = REPO_ROOT / "colab" / "train_incabin_hagridv2.ipynb"
+    if not nb_path.exists():
+        pytest.skip("Legacy notebook colab/train_incabin_hagridv2.ipynb is not present.")
     nb = json.loads(nb_path.read_text(encoding="utf-8"))
     assert nb["nbformat"] == 4
 
@@ -105,6 +108,8 @@ def test_colab_pro_background_notebook_valid_and_synced():
     for key in ("rtdetr-l", "yolo12m", "yolo11m"):
         assert key in ns["MODEL_PRESETS"]
 
+    assert ns["DATA_SOURCE"] == "hagridv2_10gb"
+    assert ns["MODEL_PRESETS"]["rtdetr-l"]["imgsz"] == 512
     assert "IMAGE_SHORT_SIDE" in code_cells[0]
 
     trainer_src = code_cells[1]
@@ -115,5 +120,8 @@ def test_colab_pro_background_notebook_valid_and_synced():
         "eval_day_vs_night.json",
         "hagridv2_full_13",
         "dataset_cache",
+        "empty_cache",
+        "__MACOSX",
+        "UnicodeDecodeError",
     ):
         assert marker in trainer_src
